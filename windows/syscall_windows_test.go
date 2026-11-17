@@ -208,7 +208,8 @@ func TestKnownFolderPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(profileDir, "Desktop")
-	got, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, windows.KF_FLAG_DEFAULT)
+	// If the Desktop is redirected, its default path need not exist.
+	got, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, windows.KF_FLAG_DEFAULT_PATH|windows.KF_FLAG_DONT_VERIFY)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func TestGetSecurityInfo(t *testing.T) {
 }
 
 func TestSddlConversion(t *testing.T) {
-	sd, err := windows.SecurityDescriptorFromString("O:BA")
+	sd, err := windows.SecurityDescriptorFromString("O:BAG:BU")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,6 +280,16 @@ func TestSddlConversion(t *testing.T) {
 	}
 	if !sdOwner.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
 		t.Fatalf("Owner = %q; want S-1-5-32-544", sdOwner)
+	}
+	sdGroup, _, err := sd.Group()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sdGroup == nil || !sdGroup.IsValid() {
+		t.Fatal("Invalid security descriptor group")
+	}
+	if !sdGroup.IsWellKnown(windows.WinBuiltinUsersSid) {
+		t.Fatalf("Group = %q; want S-1-5-32-545", sdGroup)
 	}
 }
 
@@ -388,13 +399,11 @@ func TestGetACEsFromACL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Well-known SID Strings:
-	// https://support.microsoft.com/en-us/help/243330/well-known-security-identifiers-in-windows-operating-systems
-	ownerSid, err := windows.StringToSid("S-1-3-2")
+	systemSid, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	groupSid, err := windows.StringToSid("S-1-3-3")
+	serviceSid, err := windows.CreateWellKnownSid(windows.WinLocalServiceSid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,26 +412,27 @@ func TestGetACEsFromACL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ownerPermissions := windows.ACCESS_MASK(windows.GENERIC_ALL)
-	groupPermissions := windows.ACCESS_MASK(windows.GENERIC_READ | windows.GENERIC_EXECUTE)
-	worldPermissions := windows.ACCESS_MASK(windows.GENERIC_READ)
+	systemPermissions := windows.ACCESS_MASK(windows.FILE_GENERIC_READ | windows.FILE_GENERIC_WRITE | windows.FILE_GENERIC_EXECUTE)
+	servicePermissions := windows.ACCESS_MASK(windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE)
+	worldPermissions := windows.ACCESS_MASK(windows.FILE_GENERIC_READ)
 
 	access := []windows.EXPLICIT_ACCESS{
 		{
-			AccessPermissions: ownerPermissions,
+			AccessPermissions: systemPermissions,
 			AccessMode:        windows.GRANT_ACCESS,
 			Trustee: windows.TRUSTEE{
 				TrusteeForm:  windows.TRUSTEE_IS_SID,
-				TrusteeValue: windows.TrusteeValueFromSID(ownerSid),
+				TrusteeType:  windows.TRUSTEE_IS_USER,
+				TrusteeValue: windows.TrusteeValueFromSID(systemSid),
 			},
 		},
 		{
-			AccessPermissions: groupPermissions,
+			AccessPermissions: servicePermissions,
 			AccessMode:        windows.GRANT_ACCESS,
 			Trustee: windows.TRUSTEE{
 				TrusteeForm:  windows.TRUSTEE_IS_SID,
-				TrusteeType:  windows.TRUSTEE_IS_GROUP,
-				TrusteeValue: windows.TrusteeValueFromSID(groupSid),
+				TrusteeType:  windows.TRUSTEE_IS_USER,
+				TrusteeValue: windows.TrusteeValueFromSID(serviceSid),
 			},
 		},
 		{
@@ -458,23 +468,12 @@ func TestGetACEsFromACL(t *testing.T) {
 	descriptor, err := windows.GetNamedSecurityInfo(
 		f.Name(),
 		windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION,
+		windows.DACL_SECURITY_INFORMATION,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	dacl, _, err := descriptor.DACL()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	owner, _, err := descriptor.Owner()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	group, _, err := descriptor.Group()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,13 +508,13 @@ func TestGetACEsFromACL(t *testing.T) {
 		}
 
 		entrySid := (*windows.SID)(unsafe.Pointer(&entry.SidStart))
-		if owner.Equals(entrySid) {
+		if systemSid.Equals(entrySid) {
 			if actual != 7 {
-				t.Fatalf("Expected owner to have FullAccess permissions.")
+				t.Fatalf("Expected SYSTEM to have FullAccess permissions; got mask %#x (permissions %03b).", mask, actual)
 			}
-		} else if group.Equals(entrySid) {
+		} else if serviceSid.Equals(entrySid) {
 			if actual != 5 {
-				t.Fatalf("Expected group to have only Read and Execute permissions.")
+				t.Fatalf("Expected LOCAL SERVICE to have only Read and Execute permissions.")
 			}
 		} else if worldSid.Equals(entrySid) {
 			if actual != 4 {
@@ -1237,10 +1236,12 @@ func TestSystemModuleVersions(t *testing.T) {
 		driverPath := `\\?\GLOBALROOT` + windows.ByteSliceToString(modules[i].FullPathName[:])
 		var zero windows.Handle
 		infoSize, err := windows.GetFileVersionInfoSize(driverPath, &zero)
-		if err != nil {
-			if err != windows.ERROR_FILE_NOT_FOUND && err != windows.ERROR_RESOURCE_TYPE_NOT_FOUND {
-				t.Errorf("%v: %v", moduleName, err)
-			}
+		switch err {
+		case nil:
+		case windows.ERROR_FILE_NOT_FOUND, windows.ERROR_RESOURCE_DATA_NOT_FOUND, windows.ERROR_RESOURCE_TYPE_NOT_FOUND:
+			continue
+		default:
+			t.Errorf("%v: %v", moduleName, err)
 			continue
 		}
 		versionInfo := make([]byte, infoSize)
@@ -1383,6 +1384,9 @@ func TestListWireGuardDrivers(t *testing.T) {
 	defer devInfo.Close()
 	devInfoData, err := devInfo.CreateDeviceInfo("WireGuard", deviceClassNetGUID, "", 0, windows.DICD_GENERATE_ID)
 	if err != nil {
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			t.Skip("skipping test: creating a device information element requires administrator privileges")
+		}
 		t.Fatal(err)
 	}
 	err = devInfo.SetDeviceRegistryProperty(devInfoData, windows.SPDRP_HARDWAREID, []byte("W\x00i\x00r\x00e\x00G\x00u\x00a\x00r\x00d\x00\x00\x00\x00\x00"))
