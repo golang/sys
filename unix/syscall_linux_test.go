@@ -1524,6 +1524,87 @@ func TestReadvAllocate(t *testing.T) {
 	})
 }
 
+func TestSockaddrUnixReuseShorterPath(t *testing.T) {
+	dir := t.TempDir()
+	shortPath := filepath.Join(dir, "ab")
+	longPath := filepath.Join(dir, "abcdef")
+
+	srv, err := unix.Socket(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(srv)
+	if err := unix.Bind(srv, &unix.SockaddrUnix{Name: shortPath}); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.SetNonblock(srv, true); err != nil {
+		t.Fatal(err)
+	}
+
+	cli, err := unix.Socket(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(cli)
+
+	sa := &unix.SockaddrUnix{Name: longPath}
+	if err := unix.Sendto(cli, []byte("x"), 0, sa); err == nil {
+		t.Fatal("send to missing path succeeded")
+	}
+	sa.Name = shortPath
+	if err := unix.Sendto(cli, []byte("y"), 0, sa); err != nil {
+		t.Fatalf("send to reused shorter path: %v", err)
+	}
+	var buf [8]byte
+	n, err := unix.Read(srv, buf[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(buf[:n]) != "y" {
+		t.Fatalf("received %q", buf[:n])
+	}
+}
+
+func TestSockaddrALGReuseShorterName(t *testing.T) {
+	sa := &unix.SockaddrALG{Type: "skcipher", Name: "xts(aes)"}
+	fd1, err := unix.Socket(unix.AF_ALG, unix.SOCK_SEQPACKET, 0)
+	if err != nil {
+		t.Skip("socket(AF_ALG):", err)
+	}
+	defer unix.Close(fd1)
+	if err := unix.Bind(fd1, sa); err != nil {
+		t.Skip("bind xts(aes):", err)
+	}
+
+	sa.Type = "hash"
+	sa.Name = "sha1"
+	fd2, err := unix.Socket(unix.AF_ALG, unix.SOCK_SEQPACKET, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd2)
+	if err := unix.Bind(fd2, sa); err != nil {
+		t.Fatalf("bind hash/sha1 after skcipher/xts(aes): %v", err)
+	}
+	hashfd, _, errno := unix.Syscall6(unix.SYS_ACCEPT4, uintptr(fd2), 0, 0, 0, 0, 0)
+	if errno != 0 {
+		t.Fatal("accept:", errno)
+	}
+	hash := os.NewFile(hashfd, "sha1")
+	defer hash.Close()
+	if _, err := hash.WriteString("Hello, world."); err != nil {
+		t.Fatal(err)
+	}
+	sum := make([]byte, 20)
+	if _, err := hash.Read(sum); err != nil {
+		t.Fatal(err)
+	}
+	const want = "2ae01472317d1935a84797ec1983ae243fc6aa28"
+	if got := hex.EncodeToString(sum); got != want {
+		t.Fatalf("got %s, want sha1 %s", got, want)
+	}
+}
+
 func TestSockaddrALG(t *testing.T) {
 	// Open a socket to perform SHA1 hashing.
 	fd, err := unix.Socket(unix.AF_ALG, unix.SOCK_SEQPACKET, 0)

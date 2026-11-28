@@ -428,6 +428,7 @@ func (sa *SockaddrUnix) sockaddr() (unsafe.Pointer, _Socklen, error) {
 		return nil, 0, EINVAL
 	}
 	sa.raw.Family = AF_UNIX
+	clear(sa.raw.Path[:])
 	for i := range n {
 		sa.raw.Path[i] = int8(name[i])
 	}
@@ -724,6 +725,8 @@ func (sa *SockaddrALG) sockaddr() (unsafe.Pointer, _Socklen, error) {
 	sa.raw.Feat = sa.Feature
 	sa.raw.Mask = sa.Mask
 
+	clear(sa.raw.Type[:])
+	clear(sa.raw.Name[:])
 	copy(sa.raw.Type[:], sa.Type)
 	copy(sa.raw.Name[:], sa.Name)
 
