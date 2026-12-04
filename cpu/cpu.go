@@ -244,6 +244,7 @@ var RISCV64 struct {
 	HasZbb            bool // Basic bit-manipulation extension
 	HasZbs            bool // Single-bit instructions extension
 	HasZbc            bool // Carryless multiplication extension
+	HasZfa            bool // Additional floating-point instructions extension
 	HasZvbb           bool // Vector Basic Bit-manipulation
 	HasZvbc           bool // Vector Carryless Multiplication
 	HasZvkb           bool // Vector Cryptography Bit-manipulation
