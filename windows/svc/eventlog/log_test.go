@@ -7,8 +7,10 @@
 package eventlog_test
 
 import (
+	"errors"
 	"testing"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/eventlog"
 )
 
@@ -21,6 +23,9 @@ func TestLog(t *testing.T) {
 	const supports = eventlog.Error | eventlog.Warning | eventlog.Info
 	err := eventlog.InstallAsEventCreate(name, supports)
 	if err != nil {
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			t.Skip("insufficient permissions to install an event log source")
+		}
 		t.Fatalf("Install failed: %s", err)
 	}
 	defer func() {

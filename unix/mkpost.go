@@ -73,6 +73,13 @@ func main() {
 	}
 
 	if goos == "freebsd" {
+		// Where struct fp_extended_precision is not declared, cgo -godefs
+		// now renders FpExtendedPrecision as _cgopackage.Incomplete, which
+		// does not compile. The files generated for those platforms carry
+		// an empty struct, so keep producing that.
+		incompleteFpExtended := regexp.MustCompile(`type FpExtendedPrecision _cgopackage\.Incomplete`)
+		b = incompleteFpExtended.ReplaceAll(b, []byte("type FpExtendedPrecision struct{}"))
+
 		// Inside PtraceLwpInfoStruct replace __Siginfo with __PtraceSiginfo,
 		// Create __PtraceSiginfo as a copy of __Siginfo where every *byte instance is replaced by uintptr
 		ptraceLwpInfoStruct := regexp.MustCompile(`(?s:type PtraceLwpInfoStruct struct \{.*?\})`)
@@ -191,6 +198,15 @@ func main() {
 	ptpStructs := ptpIoctlType.FindAll(b, -1)
 	for _, s := range ptpStructs {
 		newNames := ptpBytesRegex.ReplaceAll(s, []byte("$1$2[$3]byte"))
+		b = bytes.Replace(b, s, newNames, 1)
+	}
+
+	// Convert []int8 to []byte in GPIO structs
+	convertGPIONames := regexp.MustCompile(`(Name|Label|Consumer)(\s+)\[(\d+)\]u?int8`)
+	gpioTypes := regexp.MustCompile(`type GPIO\S+ struct {[^}]*}`)
+	gpioStructs := gpioTypes.FindAll(b, -1)
+	for _, s := range gpioStructs {
+		newNames := convertGPIONames.ReplaceAll(s, []byte("$1$2[$3]byte"))
 		b = bytes.Replace(b, s, newNames, 1)
 	}
 
