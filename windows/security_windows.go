@@ -1433,9 +1433,7 @@ func (absoluteSD *SECURITY_DESCRIPTOR) ToSelfRelative() (selfRelativeSD *SECURIT
 func (selfRelativeSD *SECURITY_DESCRIPTOR) copySelfRelativeSecurityDescriptor() *SECURITY_DESCRIPTOR {
 	sdLen := int(selfRelativeSD.Length())
 	const min = int(unsafe.Sizeof(SECURITY_DESCRIPTOR{}))
-	if sdLen < min {
-		sdLen = min
-	}
+	allocLen := max(sdLen, min)
 
 	src := unsafe.Slice((*byte)(unsafe.Pointer(selfRelativeSD)), sdLen)
 	// SECURITY_DESCRIPTOR has pointers in it, which means checkptr expects for it to
@@ -1443,8 +1441,8 @@ func (selfRelativeSD *SECURITY_DESCRIPTOR) copySelfRelativeSecurityDescriptor() 
 	// Go-allocated one, make sure that the Go allocation is aligned to the
 	// pointer size.
 	const psize = int(unsafe.Sizeof(uintptr(0)))
-	alloc := make([]uintptr, (sdLen+psize-1)/psize)
-	dst := unsafe.Slice((*byte)(unsafe.Pointer(&alloc[0])), sdLen)
+	alloc := make([]uintptr, (allocLen+psize-1)/psize)
+	dst := unsafe.Slice((*byte)(unsafe.Pointer(&alloc[0])), allocLen)
 	copy(dst, src)
 	return (*SECURITY_DESCRIPTOR)(unsafe.Pointer(&dst[0]))
 }

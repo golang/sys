@@ -293,6 +293,27 @@ func TestSddlConversion(t *testing.T) {
 	}
 }
 
+func TestShortSecurityDescriptorFromString(t *testing.T) {
+	sd, err := windows.SecurityDescriptorFromString("D:NO_ACCESS_CONTROL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sd.Length(); got != 20 {
+		t.Fatalf("Length() = %d; want 20", got)
+	}
+	if !sd.IsValid() {
+		t.Fatal("Invalid security descriptor")
+	}
+
+	size := int(unsafe.Sizeof(windows.SECURITY_DESCRIPTOR{}))
+	data := unsafe.Slice((*byte)(unsafe.Pointer(sd)), size)
+	for i, b := range data[20:] {
+		if b != 0 {
+			t.Fatalf("byte after descriptor at offset %d = %#x; want 0", i+20, b)
+		}
+	}
+}
+
 func TestBuildSecurityDescriptor(t *testing.T) {
 	const want = "O:SYD:(A;;GA;;;BA)"
 
