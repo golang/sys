@@ -592,6 +592,50 @@ func TestSockaddrUnix_sockaddr(t *testing.T) {
 	}
 }
 
+func TestSockaddrUnixReuseShorterName(t *testing.T) {
+	sa := &SockaddrUnix{Name: "abcdef"}
+	if _, _, err := sa.sockaddr(); err != nil {
+		t.Fatal(err)
+	}
+	sa.Name = "ab"
+	out, l, err := sa.sockaddr()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l != _Socklen(2+len("ab")+1) {
+		t.Fatalf("socklen = %d", l)
+	}
+	raw := (*RawSockaddrUnix)(out)
+	if raw.Path[0] != 'a' || raw.Path[1] != 'b' || raw.Path[2] != 0 {
+		t.Fatalf("path = %#v", raw.Path[:6])
+	}
+	for i := 3; i < len(raw.Path); i++ {
+		if raw.Path[i] != 0 {
+			t.Fatalf("path[%d] = %d", i, raw.Path[i])
+		}
+	}
+}
+
+func TestSockaddrALGReuseShorterName(t *testing.T) {
+	sa := &SockaddrALG{Type: "hash", Name: "sha256"}
+	if _, _, err := sa.sockaddr(); err != nil {
+		t.Fatal(err)
+	}
+	sa.Type = "rng"
+	sa.Name = "sha1"
+	out, _, err := sa.sockaddr()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := (*RawSockaddrALG)(out)
+	if string(raw.Type[:4]) != "rng\x00" {
+		t.Fatalf("type = %q", raw.Type[:8])
+	}
+	if string(raw.Name[:5]) != "sha1\x00" {
+		t.Fatalf("name = %q", raw.Name[:8])
+	}
+}
+
 func TestSockaddrIUCV_sockaddr(t *testing.T) {
 	tests := []struct {
 		name string

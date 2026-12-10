@@ -123,6 +123,7 @@ func (sa *SockaddrUnix) sockaddr() (unsafe.Pointer, _Socklen, error) {
 	for i := 0; i < n; i++ {
 		sa.raw.Path[i] = int8(name[i])
 	}
+	clear(sa.raw.Path[n:])
 	// length is family (uint16), name, NUL.
 	sl := _Socklen(2)
 	if n > 0 {

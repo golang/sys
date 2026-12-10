@@ -316,6 +316,7 @@ func (sa *SockaddrUnix) sockaddr() (unsafe.Pointer, _Socklen, error) {
 	for i := 0; i < n; i++ {
 		sa.raw.Path[i] = int8(name[i])
 	}
+	clear(sa.raw.Path[n:])
 	return unsafe.Pointer(&sa.raw), _Socklen(sa.raw.Len), nil
 }
 
