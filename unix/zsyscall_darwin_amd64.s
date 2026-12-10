@@ -393,6 +393,11 @@ TEXT libc_fclonefileat_trampoline<>(SB),NOSPLIT,$0-0
 GLOBL	·libc_fclonefileat_trampoline_addr(SB), RODATA, $8
 DATA	·libc_fclonefileat_trampoline_addr(SB)/8, $libc_fclonefileat_trampoline<>(SB)
 
+TEXT libc_fgetattrlist_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	libc_fgetattrlist(SB)
+GLOBL	·libc_fgetattrlist_trampoline_addr(SB), RODATA, $8
+DATA	·libc_fgetattrlist_trampoline_addr(SB)/8, $libc_fgetattrlist_trampoline<>(SB)
+
 TEXT libc_flock_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	libc_flock(SB)
 GLOBL	·libc_flock_trampoline_addr(SB), RODATA, $8
@@ -412,6 +417,11 @@ TEXT libc_ftruncate_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	libc_ftruncate(SB)
 GLOBL	·libc_ftruncate_trampoline_addr(SB), RODATA, $8
 DATA	·libc_ftruncate_trampoline_addr(SB)/8, $libc_ftruncate_trampoline<>(SB)
+
+TEXT libc_getattrlist_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	libc_getattrlist(SB)
+GLOBL	·libc_getattrlist_trampoline_addr(SB), RODATA, $8
+DATA	·libc_getattrlist_trampoline_addr(SB)/8, $libc_getattrlist_trampoline<>(SB)
 
 TEXT libc_getcwd_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	libc_getcwd(SB)

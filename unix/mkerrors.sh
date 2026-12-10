@@ -59,6 +59,7 @@ includes_Darwin='
 #define __APPLE_USE_RFC_3542
 #include <stdint.h>
 #include <sys/stdio.h>
+#include <sys/acl.h>
 #include <sys/attr.h>
 #include <sys/clonefile.h>
 #include <sys/kern_control.h>
@@ -623,6 +624,8 @@ ccflags="$@"
 		$2 ~ /^XATTR_(CREATE|REPLACE|NO(DEFAULT|FOLLOW|SECURITY)|SHOWCOMPRESSION)/ ||
 		$2 ~ /^ATTR_(BIT_MAP_COUNT|(CMN|VOL|FILE)_)/ ||
 		$2 ~ /^FSOPT_/ ||
+		$2 ~ /^KAUTH_(ACE|VNODE)_/ ||
+		$2 ~ /^KAUTH_FILESEC_(MAGIC|NOACL)$/ ||
 		$2 ~ /^WDIO[CFS]_/ ||
 		$2 ~ /^NFN/ ||
 		$2 !~ /^NFT_META_IIFTYPE/ &&
