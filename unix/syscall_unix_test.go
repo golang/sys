@@ -1162,3 +1162,44 @@ func chtmpdir(t *testing.T) {
 		}
 	})
 }
+
+func TestSockaddrUnixReuseShorterPath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	shortPath := "ab"
+	longPath := "abcdef"
+
+	srv, err := unix.Socket(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(srv)
+	if err := unix.Bind(srv, &unix.SockaddrUnix{Name: shortPath}); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.SetNonblock(srv, true); err != nil {
+		t.Fatal(err)
+	}
+
+	cli, err := unix.Socket(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(cli)
+
+	sa := &unix.SockaddrUnix{Name: longPath}
+	if err := unix.Sendto(cli, []byte("x"), 0, sa); err == nil {
+		t.Fatal("send to missing path succeeded")
+	}
+	sa.Name = shortPath
+	if err := unix.Sendto(cli, []byte("y"), 0, sa); err != nil {
+		t.Fatalf("send to reused shorter path: %v", err)
+	}
+	var buf [8]byte
+	n, err := unix.Read(srv, buf[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(buf[:n]) != "y" {
+		t.Fatalf("received %q", buf[:n])
+	}
+}
