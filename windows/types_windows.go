@@ -5,7 +5,6 @@
 package windows
 
 import (
-	"encoding/binary"
 	"net"
 	"syscall"
 	"unsafe"
@@ -65,6 +64,22 @@ var signals = [...]string{
 	14: "alarm clock",
 	15: "terminated",
 }
+
+// File flags for [os.OpenFile]. The O_ prefix is used to indicate
+// that these flags are specific to the OpenFile function.
+const (
+	O_FILE_FLAG_OPEN_NO_RECALL     = FILE_FLAG_OPEN_NO_RECALL
+	O_FILE_FLAG_OPEN_REPARSE_POINT = FILE_FLAG_OPEN_REPARSE_POINT
+	O_FILE_FLAG_SESSION_AWARE      = FILE_FLAG_SESSION_AWARE
+	O_FILE_FLAG_POSIX_SEMANTICS    = FILE_FLAG_POSIX_SEMANTICS
+	O_FILE_FLAG_BACKUP_SEMANTICS   = FILE_FLAG_BACKUP_SEMANTICS
+	O_FILE_FLAG_DELETE_ON_CLOSE    = FILE_FLAG_DELETE_ON_CLOSE
+	O_FILE_FLAG_SEQUENTIAL_SCAN    = FILE_FLAG_SEQUENTIAL_SCAN
+	O_FILE_FLAG_RANDOM_ACCESS      = FILE_FLAG_RANDOM_ACCESS
+	O_FILE_FLAG_NO_BUFFERING       = FILE_FLAG_NO_BUFFERING
+	O_FILE_FLAG_OVERLAPPED         = FILE_FLAG_OVERLAPPED
+	O_FILE_FLAG_WRITE_THROUGH      = FILE_FLAG_WRITE_THROUGH
+)
 
 const (
 	FILE_READ_DATA        = 0x00000001
@@ -154,6 +169,7 @@ const (
 	FORMAT_MESSAGE_ARGUMENT_ARRAY  = 8192
 	FORMAT_MESSAGE_MAX_WIDTH_MASK  = 255
 
+	MAX_USHORT    = 0xffff
 	MAX_PATH      = 260
 	MAX_LONG_PATH = 32768
 
@@ -1049,6 +1065,7 @@ const (
 	SO_BROADCAST              = 32
 	SO_LINGER                 = 128
 	SO_RCVBUF                 = 0x1002
+	SO_SNDTIMEO               = 0x1005
 	SO_RCVTIMEO               = 0x1006
 	SO_SNDBUF                 = 0x1001
 	SO_UPDATE_ACCEPT_CONTEXT  = 0x700b
@@ -1977,6 +1994,12 @@ const (
 	SYMBOLIC_LINK_FLAG_DIRECTORY     = 0x1
 )
 
+// FILE_ZERO_DATA_INFORMATION from winioctl.h
+type FileZeroDataInformation struct {
+	FileOffset      int64
+	BeyondFinalZero int64
+}
+
 const (
 	ComputerNameNetBIOS                   = 0
 	ComputerNameDnsHostname               = 1
@@ -2299,6 +2322,97 @@ type MibIfRow2 struct {
 	OutQLen                     uint64
 }
 
+// MIB_IF_TABLE_LEVEL enumeration from netioapi.h or
+// https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ne-netioapi-mib_if_table_level.
+const (
+	MibIfTableNormal                  = 0
+	MibIfTableRaw                     = 1
+	MibIfTableNormalWithoutStatistics = 2
+)
+
+// MibIfTable2 contains a table of logical and physical interface entries. See
+// https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_if_table2.
+type MibIfTable2 struct {
+	NumEntries uint32
+	Table      [1]MibIfRow2
+}
+
+// IP_ADDRESS_PREFIX stores an IP address prefix. See
+// https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-ip_address_prefix.
+type IpAddressPrefix struct {
+	Prefix       RawSockaddrInet
+	PrefixLength uint8
+}
+
+// NL_ROUTE_ORIGIN enumeration from nldef.h or
+// https://learn.microsoft.com/en-us/windows/win32/api/nldef/ne-nldef-nl_route_origin.
+const (
+	NlroManual              = 0
+	NlroWellKnown           = 1
+	NlroDHCP                = 2
+	NlroRouterAdvertisement = 3
+	Nlro6to4                = 4
+)
+
+// NL_ROUTE_ORIGIN enumeration from nldef.h or
+// https://learn.microsoft.com/en-us/windows/win32/api/nldef/ne-nldef-nl_route_protocol.
+const (
+	MIB_IPPROTO_OTHER             = 1
+	MIB_IPPROTO_LOCAL             = 2
+	MIB_IPPROTO_NETMGMT           = 3
+	MIB_IPPROTO_ICMP              = 4
+	MIB_IPPROTO_EGP               = 5
+	MIB_IPPROTO_GGP               = 6
+	MIB_IPPROTO_HELLO             = 7
+	MIB_IPPROTO_RIP               = 8
+	MIB_IPPROTO_IS_IS             = 9
+	MIB_IPPROTO_ES_IS             = 10
+	MIB_IPPROTO_CISCO             = 11
+	MIB_IPPROTO_BBN               = 12
+	MIB_IPPROTO_OSPF              = 13
+	MIB_IPPROTO_BGP               = 14
+	MIB_IPPROTO_IDPR              = 15
+	MIB_IPPROTO_EIGRP             = 16
+	MIB_IPPROTO_DVMRP             = 17
+	MIB_IPPROTO_RPL               = 18
+	MIB_IPPROTO_DHCP              = 19
+	MIB_IPPROTO_NT_AUTOSTATIC     = 10002
+	MIB_IPPROTO_NT_STATIC         = 10006
+	MIB_IPPROTO_NT_STATIC_NON_DOD = 10007
+)
+
+// MIB_IPFORWARD_ROW2 stores information about an IP route entry. See
+// https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_ipforward_row2.
+type MibIpForwardRow2 struct {
+	InterfaceLuid        uint64
+	InterfaceIndex       uint32
+	DestinationPrefix    IpAddressPrefix
+	NextHop              RawSockaddrInet
+	SitePrefixLength     uint8
+	ValidLifetime        uint32
+	PreferredLifetime    uint32
+	Metric               uint32
+	Protocol             uint32
+	Loopback             uint8
+	AutoconfigureAddress uint8
+	Publish              uint8
+	Immortal             uint8
+	Age                  uint32
+	Origin               uint32
+}
+
+// MIB_IPFORWARD_TABLE2 contains a table of IP route entries. See
+// https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_ipforward_table2.
+type MibIpForwardTable2 struct {
+	NumEntries uint32
+	Table      [1]MibIpForwardRow2
+}
+
+// Rows returns the IP route entries in the table.
+func (t *MibIpForwardTable2) Rows() []MibIpForwardRow2 {
+	return unsafe.Slice(&t.Table[0], t.NumEntries)
+}
+
 // MIB_UNICASTIPADDRESS_ROW stores information about a unicast IP address. See
 // https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_unicastipaddress_row.
 type MibUnicastIpAddressRow struct {
@@ -2314,6 +2428,13 @@ type MibUnicastIpAddressRow struct {
 	DadState           uint32
 	ScopeId            uint32
 	CreationTimeStamp  Filetime
+}
+
+// MibUnicastIpAddressTable contains a table of unicast IP address entries. See
+// https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_unicastipaddress_table.
+type MibUnicastIpAddressTable struct {
+	NumEntries uint32
+	Table      [1]MibUnicastIpAddressRow
 }
 
 const ScopeLevelCount = 16
@@ -2356,6 +2477,13 @@ type MibIpInterfaceRow struct {
 	TransmitOffload                      uint32
 	ReceiveOffload                       uint32
 	DisableDefaultRoutes                 uint8
+}
+
+// MibIpInterfaceTable contains a table of IP interface entries. See
+// https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_ipinterface_table.
+type MibIpInterfaceTable struct {
+	NumEntries uint32
+	Table      [1]MibIpInterfaceRow
 }
 
 // Console related constants used for the mode parameter to SetConsoleMode. See
@@ -2917,8 +3045,10 @@ const (
 )
 
 const (
-	// FileInformationClass for NtSetInformationFile
+	// FileInformationClass for NtSetInformationFile/NtQueryInformationFile, see
+	// https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ne-wdm-_file_information_class
 	FileBasicInformation                         = 4
+	FileEaInformation                            = 7
 	FileRenameInformation                        = 10
 	FileDispositionInformation                   = 13
 	FilePositionInformation                      = 14
@@ -3632,20 +3762,18 @@ const (
 	KLF_SETFORPROCESS = 0x00000100
 )
 
-// FocusEventRecord corresponds to the FocusEventRecord structure from the
-// Windows console API.
+// FOCUS_EVENT_RECORD holds a reserved console focus event.
 // https://docs.microsoft.com/en-us/windows/console/focus-event-record-str
-type FocusEventRecord struct {
+type FOCUS_EVENT_RECORD struct {
 	// SetFocus is reserved and should not be used.
-	SetFocus bool
+	SetFocus int32
 }
 
-// KeyEventRecord corresponds to the KeyEventRecord structure from the Windows
-// console API.
+// KEY_EVENT_RECORD holds a console keyboard event.
 // https://docs.microsoft.com/en-us/windows/console/key-event-record-str
-type KeyEventRecord struct {
-	// KeyDown specified whether the key is pressed or released.
-	KeyDown bool
+type KEY_EVENT_RECORD struct {
+	// KeyDown is nonzero for a key press and zero for a key release.
+	KeyDown int32
 
 	//  RepeatCount indicates that a key is being held down. For example, when a
 	//  key is held down, five events with RepeatCount equal to 1 may be
@@ -3662,28 +3790,25 @@ type KeyEventRecord struct {
 	//  keyboard hardware.
 	VirtualScanCode uint16
 
-	// Char is the character that corresponds to the pressed key. Char can be
-	// zero for some keys.
-	Char rune
+	// UnicodeChar holds one UTF-16 code unit or zero for a key without a character.
+	UnicodeChar uint16
 
-	//ControlKeyState holds the state of the control keys.
+	// ControlKeyState holds the state of the control keys.
 	ControlKeyState uint32
 }
 
-// MenuEventRecord corresponds to the MenuEventRecord structure from the
-// Windows console API.
+// MENU_EVENT_RECORD holds a reserved console menu event.
 // https://docs.microsoft.com/en-us/windows/console/menu-event-record-str
-type MenuEventRecord struct {
+type MENU_EVENT_RECORD struct {
 	CommandID uint32
 }
 
-// MouseEventRecord corresponds to the MouseEventRecord structure from the
-// Windows console API.
+// MOUSE_EVENT_RECORD holds a console mouse event.
 // https://docs.microsoft.com/en-us/windows/console/mouse-event-record-str
-type MouseEventRecord struct {
+type MOUSE_EVENT_RECORD struct {
 	// MousePosition contains the location of the cursor, in terms of the
 	// console screen buffer's character-cell coordinates.
-	MousePositon Coord
+	MousePosition Coord
 
 	// ButtonState holds the status of the mouse buttons.
 	ButtonState uint32
@@ -3695,75 +3820,50 @@ type MouseEventRecord struct {
 	EventFlags uint32
 }
 
-// WindowBufferSizeRecord corresponds to the WindowBufferSizeRecord structure
-// from the Windows console API.
+// WINDOW_BUFFER_SIZE_RECORD holds a console screen buffer size event.
 // https://docs.microsoft.com/en-us/windows/console/window-buffer-size-record-str
-type WindowBufferSizeRecord struct {
+type WINDOW_BUFFER_SIZE_RECORD struct {
 	// Size contains the size of the console screen buffer, in character cell
 	// columns and rows.
 	Size Coord
 }
 
-// InputRecord corresponds to the INPUT_RECORD structure from the Windows
-// console API.
+// INPUT_RECORD holds a console event returned by [ReadConsoleInput] or
+// [PeekConsoleInput]. See
+// https://learn.microsoft.com/en-us/windows/console/input-record-str.
 //
-// https://docs.microsoft.com/en-us/windows/console/input-record-str
-type InputRecord struct {
-	// EventType specifies the type of event that helt in Event.
+// A pointer to Event may be converted to a [*KEY_EVENT_RECORD],
+// [*MOUSE_EVENT_RECORD], [*WINDOW_BUFFER_SIZE_RECORD], [*MENU_EVENT_RECORD], or
+// [*FOCUS_EVENT_RECORD] using unsafe, depending on EventType.
+type INPUT_RECORD struct {
 	EventType uint16
-
-	// Padding of the 16-bit EventType to a whole 32-bit dword.
-	_ [2]byte
-
-	// Event holds the actual event data.
-	Event [16]byte
+	Event     [4]uint32
 }
 
-// FocusEvent returns the event as a FOCUS_EVENT_RECORD.
-func (ir InputRecord) FocusEvent() FocusEventRecord {
-	return FocusEventRecord{SetFocus: ir.Event[0] > 0}
+// KeyEvent returns the keyboard event. The caller must check that EventType is [KEY_EVENT].
+func (r INPUT_RECORD) KeyEvent() KEY_EVENT_RECORD {
+	return *(*KEY_EVENT_RECORD)(unsafe.Pointer(&r.Event))
 }
 
-// KeyEvent returns the event as a KEY_EVENT_RECORD.
-func (ir InputRecord) KeyEvent() KeyEventRecord {
-	return KeyEventRecord{
-		KeyDown:         binary.LittleEndian.Uint32(ir.Event[0:4]) > 0,
-		RepeatCount:     binary.LittleEndian.Uint16(ir.Event[4:6]),
-		VirtualKeyCode:  binary.LittleEndian.Uint16(ir.Event[6:8]),
-		VirtualScanCode: binary.LittleEndian.Uint16(ir.Event[8:10]),
-		Char:            rune(binary.LittleEndian.Uint16(ir.Event[10:12])),
-		ControlKeyState: binary.LittleEndian.Uint32(ir.Event[12:16]),
-	}
+// MouseEvent returns the mouse event. The caller must check that EventType is [MOUSE_EVENT].
+func (r INPUT_RECORD) MouseEvent() MOUSE_EVENT_RECORD {
+	return *(*MOUSE_EVENT_RECORD)(unsafe.Pointer(&r.Event))
 }
 
-// MouseEvent returns the event as a MOUSE_EVENT_RECORD.
-func (ir InputRecord) MouseEvent() MouseEventRecord {
-	return MouseEventRecord{
-		MousePositon: Coord{
-			X: int16(binary.LittleEndian.Uint16(ir.Event[0:2])),
-			Y: int16(binary.LittleEndian.Uint16(ir.Event[2:4])),
-		},
-		ButtonState:     binary.LittleEndian.Uint32(ir.Event[4:8]),
-		ControlKeyState: binary.LittleEndian.Uint32(ir.Event[8:12]),
-		EventFlags:      binary.LittleEndian.Uint32(ir.Event[12:16]),
-	}
+// WindowBufferSizeEvent returns the screen buffer size event.
+// The caller must check that EventType is [WINDOW_BUFFER_SIZE_EVENT].
+func (r INPUT_RECORD) WindowBufferSizeEvent() WINDOW_BUFFER_SIZE_RECORD {
+	return *(*WINDOW_BUFFER_SIZE_RECORD)(unsafe.Pointer(&r.Event))
 }
 
-// WindowBufferSizeEvent returns the event as a WINDOW_BUFFER_SIZE_RECORD.
-func (ir InputRecord) WindowBufferSizeEvent() WindowBufferSizeRecord {
-	return WindowBufferSizeRecord{
-		Size: Coord{
-			X: int16(binary.LittleEndian.Uint16(ir.Event[0:2])),
-			Y: int16(binary.LittleEndian.Uint16(ir.Event[2:4])),
-		},
-	}
+// MenuEvent returns the reserved menu event. The caller must check that EventType is [MENU_EVENT].
+func (r INPUT_RECORD) MenuEvent() MENU_EVENT_RECORD {
+	return *(*MENU_EVENT_RECORD)(unsafe.Pointer(&r.Event))
 }
 
-// MenuEvent returns the event as a MENU_EVENT_RECORD.
-func (ir InputRecord) MenuEvent() MenuEventRecord {
-	return MenuEventRecord{
-		CommandID: binary.LittleEndian.Uint32(ir.Event[0:4]),
-	}
+// FocusEvent returns the reserved focus event. The caller must check that EventType is [FOCUS_EVENT].
+func (r INPUT_RECORD) FocusEvent() FOCUS_EVENT_RECORD {
+	return *(*FOCUS_EVENT_RECORD)(unsafe.Pointer(&r.Event))
 }
 
 // Virtual Key codes
@@ -3974,4 +4074,89 @@ const (
 	MENU_EVENT               = 0x0008
 	MOUSE_EVENT              = 0x0002
 	WINDOW_BUFFER_SIZE_EVENT = 0x0004
+)
+
+// The processor features to be tested for IsProcessorFeaturePresent, see
+// https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-isprocessorfeaturepresent
+const (
+	PF_ARM_64BIT_LOADSTORE_ATOMIC              = 25
+	PF_ARM_DIVIDE_INSTRUCTION_AVAILABLE        = 24
+	PF_ARM_EXTERNAL_CACHE_AVAILABLE            = 26
+	PF_ARM_FMAC_INSTRUCTIONS_AVAILABLE         = 27
+	PF_ARM_VFP_32_REGISTERS_AVAILABLE          = 18
+	PF_3DNOW_INSTRUCTIONS_AVAILABLE            = 7
+	PF_CHANNELS_ENABLED                        = 16
+	PF_COMPARE_EXCHANGE_DOUBLE                 = 2
+	PF_COMPARE_EXCHANGE128                     = 14
+	PF_COMPARE64_EXCHANGE128                   = 15
+	PF_FASTFAIL_AVAILABLE                      = 23
+	PF_FLOATING_POINT_EMULATED                 = 1
+	PF_FLOATING_POINT_PRECISION_ERRATA         = 0
+	PF_MMX_INSTRUCTIONS_AVAILABLE              = 3
+	PF_NX_ENABLED                              = 12
+	PF_PAE_ENABLED                             = 9
+	PF_RDTSC_INSTRUCTION_AVAILABLE             = 8
+	PF_RDWRFSGSBASE_AVAILABLE                  = 22
+	PF_SECOND_LEVEL_ADDRESS_TRANSLATION        = 20
+	PF_SSE3_INSTRUCTIONS_AVAILABLE             = 13
+	PF_SSSE3_INSTRUCTIONS_AVAILABLE            = 36
+	PF_SSE4_1_INSTRUCTIONS_AVAILABLE           = 37
+	PF_SSE4_2_INSTRUCTIONS_AVAILABLE           = 38
+	PF_AVX_INSTRUCTIONS_AVAILABLE              = 39
+	PF_AVX2_INSTRUCTIONS_AVAILABLE             = 40
+	PF_AVX512F_INSTRUCTIONS_AVAILABLE          = 41
+	PF_VIRT_FIRMWARE_ENABLED                   = 21
+	PF_XMMI_INSTRUCTIONS_AVAILABLE             = 6
+	PF_XMMI64_INSTRUCTIONS_AVAILABLE           = 10
+	PF_XSAVE_ENABLED                           = 17
+	PF_ARM_V8_INSTRUCTIONS_AVAILABLE           = 29
+	PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE    = 30
+	PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE     = 31
+	PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE   = 34
+	PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE       = 43
+	PF_ARM_V83_JSCVT_INSTRUCTIONS_AVAILABLE    = 44
+	PF_ARM_V83_LRCPC_INSTRUCTIONS_AVAILABLE    = 45
+	PF_ARM_SVE_INSTRUCTIONS_AVAILABLE          = 46
+	PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE         = 47
+	PF_ARM_SVE2_1_INSTRUCTIONS_AVAILABLE       = 48
+	PF_ARM_SVE_AES_INSTRUCTIONS_AVAILABLE      = 49
+	PF_ARM_SVE_PMULL128_INSTRUCTIONS_AVAILABLE = 50
+	PF_ARM_SVE_BITPERM_INSTRUCTIONS_AVAILABLE  = 51
+	PF_ARM_SVE_BF16_INSTRUCTIONS_AVAILABLE     = 52
+	PF_ARM_SVE_EBF16_INSTRUCTIONS_AVAILABLE    = 53
+	PF_ARM_SVE_B16B16_INSTRUCTIONS_AVAILABLE   = 54
+	PF_ARM_SVE_SHA3_INSTRUCTIONS_AVAILABLE     = 55
+	PF_ARM_SVE_SM4_INSTRUCTIONS_AVAILABLE      = 56
+	PF_ARM_SVE_I8MM_INSTRUCTIONS_AVAILABLE     = 57
+	PF_ARM_SVE_F32MM_INSTRUCTIONS_AVAILABLE    = 58
+	PF_ARM_SVE_F64MM_INSTRUCTIONS_AVAILABLE    = 59
+	PF_BMI2_INSTRUCTIONS_AVAILABLE             = 60
+	PF_MOVDIR64B_INSTRUCTION_AVAILABLE         = 61
+	PF_ARM_LSE2_AVAILABLE                      = 62
+	PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE         = 64
+	PF_ARM_SHA512_INSTRUCTIONS_AVAILABLE       = 65
+	PF_ARM_V82_I8MM_INSTRUCTIONS_AVAILABLE     = 66
+	PF_ARM_V82_FP16_INSTRUCTIONS_AVAILABLE     = 67
+	PF_ARM_V86_BF16_INSTRUCTIONS_AVAILABLE     = 68
+	PF_ARM_V86_EBF16_INSTRUCTIONS_AVAILABLE    = 69
+	PF_ARM_SME_INSTRUCTIONS_AVAILABLE          = 70
+	PF_ARM_SME2_INSTRUCTIONS_AVAILABLE         = 71
+	PF_ARM_SME2_1_INSTRUCTIONS_AVAILABLE       = 72
+	PF_ARM_SME2_2_INSTRUCTIONS_AVAILABLE       = 73
+	PF_ARM_SME_AES_INSTRUCTIONS_AVAILABLE      = 74
+	PF_ARM_SME_SBITPERM_INSTRUCTIONS_AVAILABLE = 75
+	PF_ARM_SME_SF8MM4_INSTRUCTIONS_AVAILABLE   = 76
+	PF_ARM_SME_SF8MM8_INSTRUCTIONS_AVAILABLE   = 77
+	PF_ARM_SME_SF8DP2_INSTRUCTIONS_AVAILABLE   = 78
+	PF_ARM_SME_SF8DP4_INSTRUCTIONS_AVAILABLE   = 79
+	PF_ARM_SME_SF8FMA_INSTRUCTIONS_AVAILABLE   = 80
+	PF_ARM_SME_F8F32_INSTRUCTIONS_AVAILABLE    = 81
+	PF_ARM_SME_F8F16_INSTRUCTIONS_AVAILABLE    = 82
+	PF_ARM_SME_F16F16_INSTRUCTIONS_AVAILABLE   = 83
+	PF_ARM_SME_B16B16_INSTRUCTIONS_AVAILABLE   = 84
+	PF_ARM_SME_F64F64_INSTRUCTIONS_AVAILABLE   = 85
+	PF_ARM_SME_I16I64_INSTRUCTIONS_AVAILABLE   = 86
+	PF_ARM_SME_LUTv2_INSTRUCTIONS_AVAILABLE    = 87
+	PF_ARM_SME_FA64_INSTRUCTIONS_AVAILABLE     = 88
+	PF_UMONITOR_INSTRUCTION_AVAILABLE          = 89
 )

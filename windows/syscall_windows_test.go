@@ -10,6 +10,7 @@ import (
 	"debug/pe"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,6 +89,60 @@ func ExampleLoadLibrary() {
 	minor := uint8(r >> 8)
 	build := uint16(r >> 16)
 	print("windows version ", major, ".", minor, " (Build ", build, ")\n")
+}
+
+// Check the Win32 record layouts at compile time.
+var (
+	_ [20]byte = [unsafe.Sizeof(windows.INPUT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Alignof(windows.INPUT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Offsetof(windows.INPUT_RECORD{}.Event)]byte{}
+	_ [16]byte = [unsafe.Sizeof(windows.KEY_EVENT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Offsetof(windows.KEY_EVENT_RECORD{}.RepeatCount)]byte{}
+	_ [10]byte = [unsafe.Offsetof(windows.KEY_EVENT_RECORD{}.UnicodeChar)]byte{}
+	_ [16]byte = [unsafe.Sizeof(windows.MOUSE_EVENT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Sizeof(windows.WINDOW_BUFFER_SIZE_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Sizeof(windows.MENU_EVENT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Sizeof(windows.FOCUS_EVENT_RECORD{})]byte{}
+)
+
+func ExampleReadConsoleInput() {
+	console, err := windows.GetStdHandle(windows.STD_INPUT_HANDLE)
+	if err != nil {
+		abort("GetStdHandle", err)
+	}
+	var record windows.INPUT_RECORD
+	var count uint32
+	if err := windows.PeekConsoleInput(console, &record, 1, &count); err != nil {
+		abort("PeekConsoleInput", err)
+	}
+	if count == 0 {
+		fmt.Println("No console input is pending.")
+		return
+	}
+
+	// Peek leaves the event in the queue. This example assumes no other reader.
+	if err := windows.ReadConsoleInput(console, &record, 1, &count); err != nil {
+		abort("ReadConsoleInput", err)
+	}
+	if record.EventType == windows.KEY_EVENT {
+		key := (*windows.KEY_EVENT_RECORD)(unsafe.Pointer(&record.Event))
+		if key.KeyDown != 0 && key.VirtualKeyCode == windows.VK_LEFT {
+			fmt.Println("Left arrow pressed.")
+		}
+	}
+}
+
+func ExampleReadConsoleInput_keyEvent() {
+	// This record simulates a key press from ReadConsoleInput.
+	record := windows.INPUT_RECORD{
+		EventType: windows.KEY_EVENT,
+		Event:     [4]uint32{1, 1 | uint32(windows.VK_LEFT)<<16},
+	}
+	if record.EventType == windows.KEY_EVENT {
+		key := record.KeyEvent()
+		fmt.Println(key.KeyDown != 0, key.RepeatCount, key.VirtualKeyCode == windows.VK_LEFT)
+	}
+	// Output: true 1 true
 }
 
 func TestTOKEN_ALL_ACCESS(t *testing.T) {
@@ -207,7 +262,8 @@ func TestKnownFolderPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(profileDir, "Desktop")
-	got, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, windows.KF_FLAG_DEFAULT)
+	// If the Desktop is redirected, its default path need not exist.
+	got, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, windows.KF_FLAG_DEFAULT_PATH|windows.KF_FLAG_DONT_VERIFY)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +318,7 @@ func TestGetSecurityInfo(t *testing.T) {
 }
 
 func TestSddlConversion(t *testing.T) {
-	sd, err := windows.SecurityDescriptorFromString("O:BA")
+	sd, err := windows.SecurityDescriptorFromString("O:BAG:BU")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,6 +335,16 @@ func TestSddlConversion(t *testing.T) {
 	if !sdOwner.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
 		t.Fatalf("Owner = %q; want S-1-5-32-544", sdOwner)
 	}
+	sdGroup, _, err := sd.Group()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sdGroup == nil || !sdGroup.IsValid() {
+		t.Fatal("Invalid security descriptor group")
+	}
+	if !sdGroup.IsWellKnown(windows.WinBuiltinUsersSid) {
+		t.Fatalf("Group = %q; want S-1-5-32-545", sdGroup)
+	}
 }
 
 func TestBuildSecurityDescriptor(t *testing.T) {
@@ -292,6 +358,11 @@ func TestBuildSecurityDescriptor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	var pinner runtime.Pinner
+	defer pinner.Unpin()
+	pinner.Pin(adminSid)
+	pinner.Pin(systemSid)
 
 	access := []windows.EXPLICIT_ACCESS{{
 		AccessPermissions: windows.GENERIC_ALL,
@@ -382,13 +453,11 @@ func TestGetACEsFromACL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Well-known SID Strings:
-	// https://support.microsoft.com/en-us/help/243330/well-known-security-identifiers-in-windows-operating-systems
-	ownerSid, err := windows.StringToSid("S-1-3-2")
+	systemSid, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	groupSid, err := windows.StringToSid("S-1-3-3")
+	serviceSid, err := windows.CreateWellKnownSid(windows.WinLocalServiceSid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,26 +466,27 @@ func TestGetACEsFromACL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ownerPermissions := windows.ACCESS_MASK(windows.GENERIC_ALL)
-	groupPermissions := windows.ACCESS_MASK(windows.GENERIC_READ | windows.GENERIC_EXECUTE)
-	worldPermissions := windows.ACCESS_MASK(windows.GENERIC_READ)
+	systemPermissions := windows.ACCESS_MASK(windows.FILE_GENERIC_READ | windows.FILE_GENERIC_WRITE | windows.FILE_GENERIC_EXECUTE)
+	servicePermissions := windows.ACCESS_MASK(windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE)
+	worldPermissions := windows.ACCESS_MASK(windows.FILE_GENERIC_READ)
 
 	access := []windows.EXPLICIT_ACCESS{
 		{
-			AccessPermissions: ownerPermissions,
+			AccessPermissions: systemPermissions,
 			AccessMode:        windows.GRANT_ACCESS,
 			Trustee: windows.TRUSTEE{
 				TrusteeForm:  windows.TRUSTEE_IS_SID,
-				TrusteeValue: windows.TrusteeValueFromSID(ownerSid),
+				TrusteeType:  windows.TRUSTEE_IS_USER,
+				TrusteeValue: windows.TrusteeValueFromSID(systemSid),
 			},
 		},
 		{
-			AccessPermissions: groupPermissions,
+			AccessPermissions: servicePermissions,
 			AccessMode:        windows.GRANT_ACCESS,
 			Trustee: windows.TRUSTEE{
 				TrusteeForm:  windows.TRUSTEE_IS_SID,
-				TrusteeType:  windows.TRUSTEE_IS_GROUP,
-				TrusteeValue: windows.TrusteeValueFromSID(groupSid),
+				TrusteeType:  windows.TRUSTEE_IS_USER,
+				TrusteeValue: windows.TrusteeValueFromSID(serviceSid),
 			},
 		},
 		{
@@ -452,23 +522,12 @@ func TestGetACEsFromACL(t *testing.T) {
 	descriptor, err := windows.GetNamedSecurityInfo(
 		f.Name(),
 		windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION,
+		windows.DACL_SECURITY_INFORMATION,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	dacl, _, err := descriptor.DACL()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	owner, _, err := descriptor.Owner()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	group, _, err := descriptor.Group()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,13 +562,13 @@ func TestGetACEsFromACL(t *testing.T) {
 		}
 
 		entrySid := (*windows.SID)(unsafe.Pointer(&entry.SidStart))
-		if owner.Equals(entrySid) {
+		if systemSid.Equals(entrySid) {
 			if actual != 7 {
-				t.Fatalf("Expected owner to have FullAccess permissions.")
+				t.Fatalf("Expected SYSTEM to have FullAccess permissions; got mask %#x (permissions %03b).", mask, actual)
 			}
-		} else if group.Equals(entrySid) {
+		} else if serviceSid.Equals(entrySid) {
 			if actual != 5 {
-				t.Fatalf("Expected group to have only Read and Execute permissions.")
+				t.Fatalf("Expected LOCAL SERVICE to have only Read and Execute permissions.")
 			}
 		} else if worldSid.Equals(entrySid) {
 			if actual != 4 {
@@ -1022,21 +1081,95 @@ func TestProcessModules(t *testing.T) {
 }
 
 func TestQueryWorkingSetEx(t *testing.T) {
-	var a int
+	// Map a few pages of shared memory and page them in.
+	pageSize := os.Getpagesize()
+	pageNum := 4
+	size := pageSize * pageNum
+	handle, err := windows.CreateFileMapping(windows.InvalidHandle, nil, windows.PAGE_READWRITE, 0, uint32(size), nil)
+	if err != nil {
+		t.Fatalf("CreateFileMapping failed: %v", err)
+	}
+	defer windows.CloseHandle(handle)
+	addr, err := windows.MapViewOfFile(handle, windows.FILE_MAP_WRITE, 0, 0, uintptr(size))
+	if err != nil {
+		t.Fatalf("MapViewOfFile failed: %v", err)
+	}
+	defer windows.UnmapViewOfFile(addr)
+	mem := unsafe.Slice((*byte)(unsafe.Pointer(addr)), size)
+	for i := range mem {
+		mem[i] = 1
+	}
 
+	// Query one page per call. PSAPI_WORKING_SET_EX_INFORMATION has the
+	// wrong size on 386 (golang/go#74493), so a multi-entry query is not
+	// reliable there.
 	process := windows.CurrentProcess()
-	information := windows.PSAPI_WORKING_SET_EX_INFORMATION{
-		VirtualAddress: windows.Pointer(unsafe.Pointer(&a)),
+	for i := 0; i < pageNum; i++ {
+		infos := []windows.PSAPI_WORKING_SET_EX_INFORMATION{
+			{VirtualAddress: windows.Pointer(unsafe.Pointer(addr + uintptr(i*pageSize)))},
+		}
+		cb := uint32(uintptr(len(infos)) * unsafe.Sizeof(infos[0]))
+		if err := windows.QueryWorkingSetEx(process, uintptr(unsafe.Pointer(&infos[0])), cb); err != nil {
+			t.Fatalf("QueryWorkingSetEx failed: %v", err)
+		}
+		attrs := infos[0].VirtualAttributes
+		if !attrs.Valid() {
+			t.Errorf("page %d: memory location not valid: attributes %#x", i, uint64(attrs))
+		}
+		if !attrs.Shared() {
+			t.Errorf("page %d: memory location not shared: attributes %#x", i, uint64(attrs))
+		}
 	}
-	infos := []windows.PSAPI_WORKING_SET_EX_INFORMATION{information}
+}
 
+func TestPSAPIWorkingSetExBlockBits(t *testing.T) {
+	tests := []struct {
+		name string
+		bit  uint
+		get  func(windows.PSAPI_WORKING_SET_EX_BLOCK) bool
+	}{
+		{"Valid", 0, windows.PSAPI_WORKING_SET_EX_BLOCK.Valid},
+		{"Shared", 15, windows.PSAPI_WORKING_SET_EX_BLOCK.Shared},
+		{"Locked", 22, windows.PSAPI_WORKING_SET_EX_BLOCK.Locked},
+		{"LargePage", 23, windows.PSAPI_WORKING_SET_EX_BLOCK.LargePage},
+		{"Bad", 31, windows.PSAPI_WORKING_SET_EX_BLOCK.Bad},
+	}
+	for _, tt := range tests {
+		set := windows.PSAPI_WORKING_SET_EX_BLOCK(1) << tt.bit
+		if !tt.get(set) {
+			t.Errorf("%s() = false with bit %d set", tt.name, tt.bit)
+		}
+		if tt.get(^set) {
+			t.Errorf("%s() = true with only bit %d clear", tt.name, tt.bit)
+		}
+	}
+}
+
+func TestQueryWorkingSetExLocked(t *testing.T) {
+	size := uintptr(os.Getpagesize())
+	addr, err := windows.VirtualAlloc(0, size, windows.MEM_COMMIT|windows.MEM_RESERVE, windows.PAGE_READWRITE)
+	if err != nil {
+		t.Fatalf("VirtualAlloc failed: %v", err)
+	}
+	defer windows.VirtualFree(addr, 0, windows.MEM_RELEASE)
+	if err := windows.VirtualLock(addr, size); err != nil {
+		t.Skipf("VirtualLock failed: %v", err)
+	}
+	defer windows.VirtualUnlock(addr, size)
+
+	infos := []windows.PSAPI_WORKING_SET_EX_INFORMATION{
+		{VirtualAddress: windows.Pointer(unsafe.Pointer(addr))},
+	}
 	cb := uint32(uintptr(len(infos)) * unsafe.Sizeof(infos[0]))
-	if err := windows.QueryWorkingSetEx(process, uintptr(unsafe.Pointer(&infos[0])), cb); err != nil {
-		t.Fatalf("%+v", err)
+	if err := windows.QueryWorkingSetEx(windows.CurrentProcess(), uintptr(unsafe.Pointer(&infos[0])), cb); err != nil {
+		t.Fatalf("QueryWorkingSetEx failed: %v", err)
 	}
-
-	if !infos[0].VirtualAttributes.Valid() {
-		t.Errorf("memory location not valid")
+	attrs := infos[0].VirtualAttributes
+	if !attrs.Valid() {
+		t.Fatalf("locked page is not valid: attributes %#x", uint64(attrs))
+	}
+	if !attrs.Locked() {
+		t.Errorf("locked page is not reported as locked: attributes %#x", uint64(attrs))
 	}
 }
 
@@ -1067,6 +1200,73 @@ func TestReadWriteProcessMemory(t *testing.T) {
 	}
 }
 
+func TestVirtualProtect(t *testing.T) {
+	testBuffer := []byte{0xBA, 0xAD, 0xF0, 0x0D}
+	memBasicInfo := windows.MemoryBasicInformation{}
+	err := windows.VirtualQuery(uintptr(unsafe.Pointer(&testBuffer[0])), &memBasicInfo, unsafe.Sizeof(memBasicInfo))
+	if err != nil {
+		t.Fatalf("VirtualQuery failed: %v", err)
+	}
+	origProtect := memBasicInfo.Protect
+	var oldProtect uint32
+	var newProtect uint32 = windows.PAGE_EXECUTE_READWRITE // Binary will crash if you remove read-write permissions, so add execute instead.
+	err = windows.VirtualProtect(uintptr(unsafe.Pointer(&testBuffer[0])), uintptr(len(testBuffer)), newProtect, &oldProtect)
+	if err != nil {
+		t.Fatalf("VirtualProtect failed: %v", err)
+	}
+	if origProtect != oldProtect {
+		t.Errorf("VirtualQuery Protect does not match oldProtect: 0x%X != 0x%X", origProtect, oldProtect)
+	}
+	err = windows.VirtualQuery(uintptr(unsafe.Pointer(&testBuffer[0])), &memBasicInfo, unsafe.Sizeof(memBasicInfo))
+	if err != nil {
+		t.Errorf("VirtualQuery failed: %v", err)
+	}
+	if memBasicInfo.Protect != newProtect {
+		t.Errorf("VirtualQuery Protect does not match newProtect: 0x%X != 0x%X", memBasicInfo.Protect, newProtect)
+	}
+	// Restore state
+	newProtect = oldProtect
+	err = windows.VirtualProtect(uintptr(unsafe.Pointer(&testBuffer[0])), uintptr(len(testBuffer)), newProtect, &oldProtect)
+	if err != nil {
+		t.Fatalf("VirtualProtect failed during restore: %v", err)
+	}
+}
+func TestVirtualProtectEx(t *testing.T) {
+	testBuffer := []byte{0xBA, 0xAD, 0xF0, 0x0D}
+	process, err := windows.GetCurrentProcess()
+	if err != nil {
+		t.Fatalf("unable to get current process: %v", err)
+	}
+	memBasicInfo := windows.MemoryBasicInformation{}
+	err = windows.VirtualQueryEx(process, uintptr(unsafe.Pointer(&testBuffer[0])), &memBasicInfo, unsafe.Sizeof(memBasicInfo))
+	if err != nil {
+		t.Fatalf("VirtualQueryEx failed: %v", err)
+	}
+	origProtect := memBasicInfo.Protect
+	var oldProtect uint32
+	var newProtect uint32 = windows.PAGE_EXECUTE_READWRITE // Binary will crash if you remove read-write permissions, so add execute instead.
+	err = windows.VirtualProtectEx(process, uintptr(unsafe.Pointer(&testBuffer[0])), uintptr(len(testBuffer)), newProtect, &oldProtect)
+	if err != nil {
+		t.Fatalf("VirtualProtectEx failed: %v", err)
+	}
+	if origProtect != oldProtect {
+		t.Errorf("VirtualQueryEx Protect does not match oldProtect: 0x%X != 0x%X", origProtect, oldProtect)
+	}
+	err = windows.VirtualQueryEx(process, uintptr(unsafe.Pointer(&testBuffer[0])), &memBasicInfo, unsafe.Sizeof(memBasicInfo))
+	if err != nil {
+		t.Errorf("VirtualQueryEx failed: %v", err)
+	}
+	if memBasicInfo.Protect != newProtect {
+		t.Errorf("VirtualQueryEx Protect does not match newProtect: 0x%X != 0x%X", memBasicInfo.Protect, newProtect)
+	}
+	// Restore state
+	newProtect = oldProtect
+	err = windows.VirtualProtectEx(process, uintptr(unsafe.Pointer(&testBuffer[0])), uintptr(len(testBuffer)), newProtect, &oldProtect)
+	if err != nil {
+		t.Fatalf("VirtualProtectEx failed during restore: %v", err)
+	}
+}
+
 func TestSystemModuleVersions(t *testing.T) {
 	var modules []windows.RTL_PROCESS_MODULE_INFORMATION
 	for bufferSize := uint32(128 * 1024); ; {
@@ -1090,10 +1290,12 @@ func TestSystemModuleVersions(t *testing.T) {
 		driverPath := `\\?\GLOBALROOT` + windows.ByteSliceToString(modules[i].FullPathName[:])
 		var zero windows.Handle
 		infoSize, err := windows.GetFileVersionInfoSize(driverPath, &zero)
-		if err != nil {
-			if err != windows.ERROR_FILE_NOT_FOUND && err != windows.ERROR_RESOURCE_TYPE_NOT_FOUND {
-				t.Errorf("%v: %v", moduleName, err)
-			}
+		switch err {
+		case nil:
+		case windows.ERROR_FILE_NOT_FOUND, windows.ERROR_RESOURCE_DATA_NOT_FOUND, windows.ERROR_RESOURCE_TYPE_NOT_FOUND:
+			continue
+		default:
+			t.Errorf("%v: %v", moduleName, err)
 			continue
 		}
 		versionInfo := make([]byte, infoSize)
@@ -1236,6 +1438,9 @@ func TestListWireGuardDrivers(t *testing.T) {
 	defer devInfo.Close()
 	devInfoData, err := devInfo.CreateDeviceInfo("WireGuard", deviceClassNetGUID, "", 0, windows.DICD_GENERATE_ID)
 	if err != nil {
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			t.Skip("skipping test: creating a device information element requires administrator privileges")
+		}
 		t.Fatal(err)
 	}
 	err = devInfo.SetDeviceRegistryProperty(devInfoData, windows.SPDRP_HARDWAREID, []byte("W\x00i\x00r\x00e\x00G\x00u\x00a\x00r\x00d\x00\x00\x00\x00\x00"))
@@ -1467,7 +1672,7 @@ func TestToUnicodeEx(t *testing.T) {
 		t.Errorf("ToUnicodeEx failed, wanted 1, got %d", ret)
 	}
 	if utf16Buf[0] != 'ش' {
-		t.Errorf("ToUnicodeEx failed, wanted 'ش', got %q", utf16Buf[0])
+		t.Errorf("ToUnicodeEx failed, wanted 'ش', got %q", rune(utf16Buf[0]))
 	}
 	if err := windows.UnloadKeyboardLayout(araLayout); err != nil {
 		t.Errorf("UnloadKeyboardLayout failed: %v", err)
@@ -1475,21 +1680,93 @@ func TestToUnicodeEx(t *testing.T) {
 }
 
 func TestRoundtripNTUnicodeString(t *testing.T) {
-	for _, s := range []string{
-		"",
-		"hello",
-		"Ƀ",
-		strings.Repeat("*", 32000), // NTUnicodeString works up to 2^16 byte lengths == 32768 uint16s.
-		// TODO: various encoding errors?
-	} {
-		ntus, err := windows.NewNTUnicodeString(s)
+	// NTUnicodeString maximum string length must fit in a uint16, less for terminal NUL.
+	maxString := strings.Repeat("*", (math.MaxUint16/2)-1)
+	for _, test := range []struct {
+		s       string
+		wantErr bool
+	}{{
+		s: "",
+	}, {
+		s: "hello",
+	}, {
+		s: "Ƀ",
+	}, {
+		s: maxString,
+	}, {
+		s:       maxString + "*",
+		wantErr: true,
+	}, {
+		s:       "a\x00a",
+		wantErr: true,
+	}} {
+		ntus, err := windows.NewNTUnicodeString(test.s)
+		if (err != nil) != test.wantErr {
+			t.Errorf("NewNTUnicodeString(%q): %v, wantErr:%v", test.s, err, test.wantErr)
+			continue
+		}
 		if err != nil {
-			t.Errorf("encoding %q failed: %v", s, err)
 			continue
 		}
 		s2 := ntus.String()
-		if s != s2 {
-			t.Errorf("round trip of %q = %q, wanted original", s, s2)
+		if test.s != s2 {
+			t.Errorf("round trip of %q = %q, wanted original", test.s, s2)
 		}
+	}
+}
+
+func TestRoundtripNTString(t *testing.T) {
+	// NTString maximum string length must fit in a uint16, less for terminal NUL.
+	maxString := strings.Repeat("*", windows.MAX_USHORT-1)
+	for _, test := range []struct {
+		s       string
+		wantErr bool
+	}{{
+		s: "",
+	}, {
+		s: "hello",
+	}, {
+		s: maxString,
+	}, {
+		s:       maxString + "*",
+		wantErr: true,
+	}, {
+		s:       "a\x00a",
+		wantErr: true,
+	}} {
+		nts, err := windows.NewNTString(test.s)
+		if (err != nil) != test.wantErr {
+			t.Errorf("NewNTString(%q): %v, wantErr:%v", test.s, err, test.wantErr)
+			continue
+		}
+		if err != nil {
+			if !errors.Is(err, syscall.EINVAL) {
+				t.Errorf("NewNTString(%q): %v, want %v", test.s, err, syscall.EINVAL)
+			}
+			continue
+		}
+		s2 := nts.String()
+		if test.s != s2 {
+			t.Errorf("round trip of %q = %q, wanted original", test.s, s2)
+		}
+	}
+}
+
+func TestIsProcessorFeaturePresent(t *testing.T) {
+	// according to
+	// https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-isprocessorfeaturepresent
+	// if PF_PAE_ENABLED returns nonzero value, then
+	// ...
+	// The processor is PAE-enabled. For more information, see Physical Address Extension.
+	// All x64 processors always return a nonzero value for this feature.
+	// ...
+	switch runtime.GOARCH {
+	case "amd64", "386":
+	default:
+		t.Skipf("the test is no supported by %q processor type", runtime.GOARCH)
+	}
+
+	if !windows.IsProcessorFeaturePresent(windows.PF_PAE_ENABLED) {
+		t.Fatal("IsProcessorFeaturePresent failed, but should succeed")
 	}
 }
