@@ -91,6 +91,47 @@ func ExampleLoadLibrary() {
 	print("windows version ", major, ".", minor, " (Build ", build, ")\n")
 }
 
+// Check the Win32 record layouts at compile time.
+var (
+	_ [20]byte = [unsafe.Sizeof(windows.INPUT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Alignof(windows.INPUT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Offsetof(windows.INPUT_RECORD{}.Event)]byte{}
+	_ [16]byte = [unsafe.Sizeof(windows.KEY_EVENT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Offsetof(windows.KEY_EVENT_RECORD{}.RepeatCount)]byte{}
+	_ [10]byte = [unsafe.Offsetof(windows.KEY_EVENT_RECORD{}.UnicodeChar)]byte{}
+	_ [16]byte = [unsafe.Sizeof(windows.MOUSE_EVENT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Sizeof(windows.WINDOW_BUFFER_SIZE_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Sizeof(windows.MENU_EVENT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Sizeof(windows.FOCUS_EVENT_RECORD{})]byte{}
+)
+
+func ExampleReadConsoleInput() {
+	console, err := windows.GetStdHandle(windows.STD_INPUT_HANDLE)
+	if err != nil {
+		abort("GetStdHandle", err)
+	}
+	var record windows.INPUT_RECORD
+	var count uint32
+	if err := windows.PeekConsoleInput(console, &record, 1, &count); err != nil {
+		abort("PeekConsoleInput", err)
+	}
+	if count == 0 {
+		fmt.Println("No console input is pending.")
+		return
+	}
+
+	// Peek leaves the event in the queue. This example assumes no other reader.
+	if err := windows.ReadConsoleInput(console, &record, 1, &count); err != nil {
+		abort("ReadConsoleInput", err)
+	}
+	if record.EventType == windows.KEY_EVENT {
+		key := (*windows.KEY_EVENT_RECORD)(unsafe.Pointer(&record.Event))
+		if key.KeyDown != 0 && key.VirtualKeyCode == windows.VK_LEFT {
+			fmt.Println("Left arrow pressed.")
+		}
+	}
+}
+
 func TestTOKEN_ALL_ACCESS(t *testing.T) {
 	if windows.TOKEN_ALL_ACCESS != 0xF01FF {
 		t.Errorf("TOKEN_ALL_ACCESS = %x, want 0xF01FF", windows.TOKEN_ALL_ACCESS)
