@@ -317,6 +317,18 @@ func passFDChild() {
 	}
 }
 
+// TestParseOneSocketControlMessageShort checks that a buffer shorter than a
+// Cmsghdr, such as the empty control data returned by Recvmsg when a message
+// has none, is rejected rather than read past its end.
+func TestParseOneSocketControlMessageShort(t *testing.T) {
+	b := unix.UnixRights(1)
+	for _, n := range []int{0, 1, unix.SizeofCmsghdr - 1} {
+		if _, _, _, err := unix.ParseOneSocketControlMessage(b[:n]); err != unix.EINVAL {
+			t.Errorf("ParseOneSocketControlMessage with %d bytes: %v, want EINVAL", n, err)
+		}
+	}
+}
+
 // TestUnixRightsRoundtrip tests that UnixRights, ParseSocketControlMessage, ParseOneSocketControlMessage,
 // and ParseUnixRights are able to successfully round-trip lists of file descriptors.
 func TestUnixRightsRoundtrip(t *testing.T) {
