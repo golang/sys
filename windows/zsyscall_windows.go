@@ -3041,7 +3041,7 @@ func OpenThread(desiredAccess uint32, inheritHandle bool, threadId uint32) (hand
 	return
 }
 
-func PeekConsoleInput(console Handle, buf *InputRecord, toread uint32, read *uint32) (err error) {
+func PeekConsoleInput(console Handle, buf *INPUT_RECORD, toread uint32, read *uint32) (err error) {
 	r1, _, e1 := syscall.SyscallN(procPeekConsoleInputW.Addr(), uintptr(console), uintptr(unsafe.Pointer(buf)), uintptr(toread), uintptr(unsafe.Pointer(read)))
 	if uint32(r1) == 0 {
 		err = errnoErr(e1)
@@ -3122,7 +3122,7 @@ func QueryInformationJobObject(job Handle, JobObjectInformationClass int32, JobO
 	return
 }
 
-func ReadConsoleInput(console Handle, buf *InputRecord, toread uint32, read *uint32) (err error) {
+func ReadConsoleInput(console Handle, buf *INPUT_RECORD, toread uint32, read *uint32) (err error) {
 	r1, _, e1 := syscall.SyscallN(procReadConsoleInputW.Addr(), uintptr(console), uintptr(unsafe.Pointer(buf)), uintptr(toread), uintptr(unsafe.Pointer(read)))
 	if uint32(r1) == 0 {
 		err = errnoErr(e1)

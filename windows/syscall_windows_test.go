@@ -93,16 +93,16 @@ func ExampleLoadLibrary() {
 
 // Check the Win32 record layouts at compile time.
 var (
-	_ [20]byte = [unsafe.Sizeof(windows.InputRecord{})]byte{}
-	_ [4]byte  = [unsafe.Alignof(windows.InputRecord{})]byte{}
-	_ [4]byte  = [unsafe.Offsetof(windows.InputRecord{}.Event)]byte{}
-	_ [16]byte = [unsafe.Sizeof(windows.KeyEventRecord{})]byte{}
-	_ [4]byte  = [unsafe.Offsetof(windows.KeyEventRecord{}.RepeatCount)]byte{}
-	_ [10]byte = [unsafe.Offsetof(windows.KeyEventRecord{}.UnicodeChar)]byte{}
-	_ [16]byte = [unsafe.Sizeof(windows.MouseEventRecord{})]byte{}
-	_ [4]byte  = [unsafe.Sizeof(windows.WindowBufferSizeRecord{})]byte{}
-	_ [4]byte  = [unsafe.Sizeof(windows.MenuEventRecord{})]byte{}
-	_ [4]byte  = [unsafe.Sizeof(windows.FocusEventRecord{})]byte{}
+	_ [20]byte = [unsafe.Sizeof(windows.INPUT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Alignof(windows.INPUT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Offsetof(windows.INPUT_RECORD{}.Event)]byte{}
+	_ [16]byte = [unsafe.Sizeof(windows.KEY_EVENT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Offsetof(windows.KEY_EVENT_RECORD{}.RepeatCount)]byte{}
+	_ [10]byte = [unsafe.Offsetof(windows.KEY_EVENT_RECORD{}.UnicodeChar)]byte{}
+	_ [16]byte = [unsafe.Sizeof(windows.MOUSE_EVENT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Sizeof(windows.WINDOW_BUFFER_SIZE_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Sizeof(windows.MENU_EVENT_RECORD{})]byte{}
+	_ [4]byte  = [unsafe.Sizeof(windows.FOCUS_EVENT_RECORD{})]byte{}
 )
 
 func ExampleReadConsoleInput() {
@@ -110,7 +110,7 @@ func ExampleReadConsoleInput() {
 	if err != nil {
 		abort("GetStdHandle", err)
 	}
-	var record windows.InputRecord
+	var record windows.INPUT_RECORD
 	var count uint32
 	if err := windows.PeekConsoleInput(console, &record, 1, &count); err != nil {
 		abort("PeekConsoleInput", err)
@@ -125,7 +125,7 @@ func ExampleReadConsoleInput() {
 		abort("ReadConsoleInput", err)
 	}
 	if record.EventType == windows.KEY_EVENT {
-		key := (*windows.KeyEventRecord)(unsafe.Pointer(&record.Event))
+		key := (*windows.KEY_EVENT_RECORD)(unsafe.Pointer(&record.Event))
 		if key.KeyDown != 0 && key.VirtualKeyCode == windows.VK_LEFT {
 			fmt.Println("Left arrow pressed.")
 		}

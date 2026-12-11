@@ -3762,18 +3762,16 @@ const (
 	KLF_SETFORPROCESS = 0x00000100
 )
 
-// FocusEventRecord corresponds to the FocusEventRecord structure from the
-// Windows console API.
+// FOCUS_EVENT_RECORD holds a reserved console focus event.
 // https://docs.microsoft.com/en-us/windows/console/focus-event-record-str
-type FocusEventRecord struct {
+type FOCUS_EVENT_RECORD struct {
 	// SetFocus is reserved and should not be used.
 	SetFocus int32
 }
 
-// KeyEventRecord corresponds to the KeyEventRecord structure from the Windows
-// console API.
+// KEY_EVENT_RECORD holds a console keyboard event.
 // https://docs.microsoft.com/en-us/windows/console/key-event-record-str
-type KeyEventRecord struct {
+type KEY_EVENT_RECORD struct {
 	// KeyDown is nonzero for a key press and zero for a key release.
 	KeyDown int32
 
@@ -3799,17 +3797,15 @@ type KeyEventRecord struct {
 	ControlKeyState uint32
 }
 
-// MenuEventRecord corresponds to the MenuEventRecord structure from the
-// Windows console API.
+// MENU_EVENT_RECORD holds a reserved console menu event.
 // https://docs.microsoft.com/en-us/windows/console/menu-event-record-str
-type MenuEventRecord struct {
+type MENU_EVENT_RECORD struct {
 	CommandID uint32
 }
 
-// MouseEventRecord corresponds to the MouseEventRecord structure from the
-// Windows console API.
+// MOUSE_EVENT_RECORD holds a console mouse event.
 // https://docs.microsoft.com/en-us/windows/console/mouse-event-record-str
-type MouseEventRecord struct {
+type MOUSE_EVENT_RECORD struct {
 	// MousePosition contains the location of the cursor, in terms of the
 	// console screen buffer's character-cell coordinates.
 	MousePosition Coord
@@ -3824,23 +3820,22 @@ type MouseEventRecord struct {
 	EventFlags uint32
 }
 
-// WindowBufferSizeRecord corresponds to the WindowBufferSizeRecord structure
-// from the Windows console API.
+// WINDOW_BUFFER_SIZE_RECORD holds a console screen buffer size event.
 // https://docs.microsoft.com/en-us/windows/console/window-buffer-size-record-str
-type WindowBufferSizeRecord struct {
+type WINDOW_BUFFER_SIZE_RECORD struct {
 	// Size contains the size of the console screen buffer, in character cell
 	// columns and rows.
 	Size Coord
 }
 
-// InputRecord is the Win32 INPUT_RECORD structure returned by [ReadConsoleInput]
-// and [PeekConsoleInput]. See
+// INPUT_RECORD holds a console event returned by [ReadConsoleInput] or
+// [PeekConsoleInput]. See
 // https://learn.microsoft.com/en-us/windows/console/input-record-str.
 //
-// A pointer to Event may be converted to a [*KeyEventRecord],
-// [*MouseEventRecord], [*WindowBufferSizeRecord], [*MenuEventRecord], or
-// [*FocusEventRecord] using unsafe, depending on EventType.
-type InputRecord struct {
+// A pointer to Event may be converted to a [*KEY_EVENT_RECORD],
+// [*MOUSE_EVENT_RECORD], [*WINDOW_BUFFER_SIZE_RECORD], [*MENU_EVENT_RECORD], or
+// [*FOCUS_EVENT_RECORD] using unsafe, depending on EventType.
+type INPUT_RECORD struct {
 	EventType uint16
 	Event     [4]uint32
 }
