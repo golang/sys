@@ -324,7 +324,7 @@ func Lsetxattr(link string, attr string, data []byte, flags int) (err error) {
 //sys	fsetxattr(fd int, attr string, data *byte, size int, position uint32, options int) (err error)
 
 func Fsetxattr(fd int, attr string, data []byte, flags int) (err error) {
-	return fsetxattr(fd, attr, xattrPointer(data), len(data), 0, 0)
+	return fsetxattr(fd, attr, xattrPointer(data), len(data), 0, flags)
 }
 
 //sys	removexattr(path string, attr string, options int) (err error)
