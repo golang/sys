@@ -329,6 +329,18 @@ func TestParseOneSocketControlMessageShort(t *testing.T) {
 	}
 }
 
+func TestParseUnixRightsInvalidLength(t *testing.T) {
+	for _, n := range []int{1, 2, 3, 5, 7} {
+		scm := unix.SocketControlMessage{
+			Header: unix.Cmsghdr{Level: unix.SOL_SOCKET, Type: unix.SCM_RIGHTS},
+			Data:   make([]byte, n),
+		}
+		if _, err := unix.ParseUnixRights(&scm); err != unix.EINVAL {
+			t.Errorf("ParseUnixRights with %d bytes: %v, want EINVAL", n, err)
+		}
+	}
+}
+
 // TestUnixRightsRoundtrip tests that UnixRights, ParseSocketControlMessage, ParseOneSocketControlMessage,
 // and ParseUnixRights are able to successfully round-trip lists of file descriptors.
 func TestUnixRightsRoundtrip(t *testing.T) {

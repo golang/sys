@@ -100,6 +100,9 @@ func ParseUnixRights(m *SocketControlMessage) ([]int, error) {
 	if m.Header.Type != SCM_RIGHTS {
 		return nil, EINVAL
 	}
+	if len(m.Data)%4 != 0 {
+		return nil, EINVAL
+	}
 	fds := make([]int, len(m.Data)>>2)
 	for i, j := 0, 0; i < len(m.Data); i += 4 {
 		fds[j] = int(*(*int32)(unsafe.Pointer(&m.Data[i])))
