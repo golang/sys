@@ -45,14 +45,14 @@ func TimevalToNsec(tv Timeval) int64 { return tv.Nano() }
 
 // NsecToTimeval converts a number of nanoseconds into a Timeval.
 func NsecToTimeval(nsec int64) Timeval {
-	nsec += 999 // round up to microsecond
-	usec := nsec % 1e9 / 1e3
 	sec := nsec / 1e9
-	if usec < 0 {
-		usec += 1e6
+	nsec %= 1e9
+	if nsec < 0 {
+		nsec += 1e9
 		sec--
 	}
-	return setTimeval(sec, usec)
+	usec := (nsec + 999) / 1e3 // round up to microsecond
+	return setTimeval(sec+usec/1e6, usec%1e6)
 }
 
 // Unix returns the time stored in ts as seconds plus nanoseconds.
